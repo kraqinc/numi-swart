@@ -4,11 +4,12 @@ use super::{
     config::PerceptionConfig,
     input::{AudioInput, DocumentInput, ImageInput, Input, MediaPayload, VideoInput},
     observation::{Modality, PerceptionResult},
+    spatial::infer_missing_spatial_relations,
 };
 
-/// Adapter implemented by a real model backend (for example, a Hugging Face
-/// multimodal checkpoint). It receives validated inputs and returns structured
-/// observations; this crate deliberately contains no fake vision model.
+/// Adapter implemented by a real model backend. It receives validated inputs
+/// and returns structured observations; this crate deliberately contains no
+/// fake vision model.
 pub trait PerceptionBackend: Send + Sync {
     fn analyze(&self, input: &Input) -> Result<PerceptionResult, String>;
 }
@@ -55,7 +56,7 @@ impl<B: PerceptionBackend> PerceptionPipeline<B> {
         }
 
         validate_input(input, &self.config)?;
-        let result = self
+        let mut result = self
             .backend
             .analyze(input)
             .map_err(PerceptionError::Backend)?;
@@ -65,6 +66,12 @@ impl<B: PerceptionBackend> PerceptionPipeline<B> {
                 "backend modality does not match the submitted input".into(),
             ));
         }
+
+        infer_missing_spatial_relations(
+            &mut result,
+            self.config.limits.max_observations,
+        );
+
         result
             .validate(
                 self.config.limits.max_observations,
@@ -478,5 +485,28 @@ mod tests {
             Err(PerceptionError::InvalidOutput(message))
                 if message.contains("unknown observation")
         ));
+    }
+
+    #[test]
+    fn derives_spatial_relations_from_backend_regions() {
+        struct BoxBackend;
+
+        impl PerceptionBackend for BoxBackend {
+            fn analyze(&self, input: &Input) -> Result<PerceptionResult, String> {
+                let mut result = TestBackend.analyze(input)?;
+                result.spatial_relations.clear();
+                result.observations[0].region = Some(BoundingBox {
+                    x: 0.1, y: 0.1, width: 0.1, height: 0.1,
+                });
+                result.observations[1].region = Some(BoundingBox {
+                    x: 0.8, y: 0.1, width: 0.1, height: 0.1,
+                });
+                Ok(result)
+            }
+        }
+
+        let pipeline = PerceptionPipeline::new(BoxBackend, enabled_config());
+        let result = pipeline.process(&Input::Text("test".into())).expect("valid result");
+        assert_eq!(result.spatial_relations[0].relation, SpatialRelationKind::LeftOf);
     }
 }

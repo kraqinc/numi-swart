@@ -7,6 +7,7 @@ mod input;
 mod observation;
 mod pipeline;
 mod session;
+mod spatial;
 
 #[cfg(feature = "perception-remote")]
 mod remote;
