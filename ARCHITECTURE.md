@@ -24,7 +24,7 @@ Hugging Face is the initial model distribution and artifact provider. It is not 
 - Memory: SQLite persistence with lexical scoring plus optional cosine similarity over supplied embeddings.
 - API: Axum on Tokio; streaming will be connected when generation exists.
 - Configuration: JSON files with environment overrides for host, port, and config path.
-- Perception: opt-in text, image, audio, video, screen, and document inputs with bounded validation, structured spatial/temporal observations, short-lived session memory, and typed evidence handoff to Brain. Real neural encoders are still pending.
+- Perception: opt-in image, audio, video, screen, and document inputs with bounded validation, a feature-gated Qwen3-VL/Whisper-compatible remote adapter, geometric spatial relations, short-lived session memory, and typed evidence handoff to Brain. Local multimodal encoders remain pending.
 - Reasoning: task-contract preservation, evidence-backed hypotheses, alternative action ranking, bounded tool use, approval gates, independent verification, and verified episodic lessons.
 
 ## Workspace boundaries
@@ -53,7 +53,7 @@ Hugging Face is the initial model distribution and artifact provider. It is not 
 - `src/model`: Transformer configuration, weight manifest, and generation-backend contract. A complete Candle decoder and weight loader are still pending.
 - `src/providers/huggingface`: repository identity and future Hub download/cache integration.
 - `src/brain`: structured reasoning runtime, intent contract, beliefs, action ranking, tool authorization, bounded execution, verification, and memory adapter. `run_with_evidence` accepts trusted, source-labelled observations without misclassifying them as user text.
-- `src/perception`: typed inputs for images, audio, video frames, screen captures, and documents; MIME/size/duration validation; structured object/action/UI/document observations; spatial relations; temporal events; bounded live-session context; and conversion to Brain evidence. No camera or microphone access is performed inside the crate.
+- `src/perception`: typed inputs for images, audio, video frames, screen captures, and documents; MIME/size/duration validation; an optional remote visual/speech adapter; geometric spatial relations; structured observations; temporal events; bounded live-session context; and conversion to Brain evidence. No camera or microphone access is performed inside the crate.
 - `src/core`: conversation context and orchestration boundary.
 - `src/api`: health and model metadata endpoints. Generation and SSE routes must not report success until a backend is loaded.
 - `src/training`: Rust-native training environments and data-generation components.
@@ -72,6 +72,7 @@ Hugging Face is the initial model distribution and artifact provider. It is not 
 | `hf-hub` | Hugging Face downloads | `huggingface` feature |
 | `candle-core`, `candle-nn`, `candle-transformers` | Tensor and neural backend | `candle-engine` feature |
 | `safetensors` | Tensor weight format | `candle-engine` feature |
+| `reqwest`, `base64` | Optional remote visual and audio inference | `perception-remote` feature |
 | `tempfile` | Isolated tests | Development only |
 
 Hugging Face and Candle dependencies are feature-gated so basic API, tokenizer, and memory checks do not compile the full neural engine.
@@ -83,8 +84,8 @@ Perception follows an input -> validation -> model backend -> structured observa
 - Inputs are supplied by an explicit platform/caller adapter. The crate itself does not activate a camera, microphone, screen capture, filesystem, or network connection.
 - Non-text modes are opt-in and disabled by default.
 - The pipeline applies MIME, payload, text, sample-rate, channel, duration, video-frame-count, timestamp-order, and combined video/audio-size limits before calling a backend.
-- Backends return typed observations with normalized bounding boxes, object/action/UI/document categories, spatial relations, temporal events, and model-estimated confidence. Confidence is not treated as a calibrated probability.
-- Backend output is validated for unique observation IDs, valid coordinates, bounded text, valid relation references, and valid time ranges.
+- The optional `perception-remote` feature uses Qwen3-VL-compatible chat completions for image/screen/video understanding and a Whisper-compatible transcription endpoint for speech. It can extract visible text, object descriptions, UI elements, charts, tables, diagrams, and timestamped speech segments. This path sends media to the configured endpoint; it does not load local vision/audio weights.
+- When a backend supplies bounding boxes but omits relations, the pipeline derives geometric inside/contains, overlap, near/touching, left/right, and above/below relations. It does not invent object labels or coordinates.
 - PerceptionSession retains only structured summaries and observations, not raw media bytes. Its context card has a fixed character budget and its history has a fixed result count.
 - brain_adapter converts session observations, spatial relations, and events to EvidenceKind::PerceptionObservation. BrainRuntime::run_with_evidence makes those references available to hypothesis generation and independent verification.
 
@@ -96,7 +97,7 @@ The model targets are inspired by public descriptions, not reverse-engineered pr
 - **Claude Opus 5.6** and **Opus 5.5** are comparison references for visual grounding, spatial awareness, dense charts/documents, diagrams, and 3D/visual reasoning. Their documented vision interface accepts text and images and returns text; it is not a continuous native audio/video transport. See [Opus 5.6](https://platform.claude.com/docs/en/models/opus-5-6/overview), [Opus 5.5](https://platform.claude.com/docs/en/models/opus-5-5/overview), and [Anthropic's release notes](https://www.anthropic.com/claude-opus-5-6-and-sonnet-5-6).
 - The public **Google Project Astra** work is a separate reference for natural real-time dialogue, context-aware interaction, visual grounding, tool use, and multimodal memory: [Google DeepMind](https://deepmind.google/models/project-astra/).
 
-These proprietary models are not Hugging Face checkpoints and must not be configured as if their weights were available to Numi-Swart. The active runtime only gains image/audio/video capability after a real local or hosted PerceptionBackend is implemented and explicitly configured. The current repository contains contracts and validation, not production-quality visual/audio inference, video decoding, OCR, speech recognition, or live media transport. See assets/models/FRONTIER_TARGETS.md for the capability checklist and status.
+These proprietary models are not Hugging Face checkpoints and must not be configured as if their weights were available to Numi-Swart. The optional remote adapter currently provides image/screenshot OCR-style extraction, object descriptions and positions, charts/tables/diagrams, sampled video-frame understanding, and speech transcription. It does not bundle model weights or provide local multimodal inference. Video inputs are already-decoded timestamped frames; PDF/DOCX extraction, non-speech audio classification, live device capture, and local visual/audio encoders remain pending. See assets/models/FRONTIER_TARGETS.md for the capability checklist and status.
 
 ## Memory design
 
@@ -133,7 +134,7 @@ The main branch contains Rust source, Rust tests, Rust examples, and Cargo manif
 5. Add Hugging Face downloads, cache, integrity checks, and offline local loading.
 6. Connect the Brain runtime to the loaded decoder, memory embeddings, and concrete authorized tool implementations.
 7. Add chat and SSE API routes backed by real inference.
-8. Add resource benchmarks and training/evaluation datasets; keep vision disabled until separately designed.
+8. Add resource benchmarks and perception datasets; keep non-text modalities disabled by default and evaluate remote perception against labelled image/audio/video examples before widening rollout.
 
 ## Rust-only checks
 
