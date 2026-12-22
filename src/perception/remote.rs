@@ -253,7 +253,7 @@ impl RemotePerceptionBackend {
             ]
         });
         let response = self
-            .authorized(self.client.post(&self.config.vision_endpoint))
+            .authorized(self.client.post(&self.config.vision_endpoint), &self.config.vision_endpoint)
             .json(&body)
             .send()
             .map_err(|error| format!("document analysis request failed: {error}"))?;
