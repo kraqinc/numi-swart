@@ -45,9 +45,9 @@ pub(super) fn infer_missing_spatial_relations(
             }
 
             result.spatial_relations.push(SpatialRelation {
-                from_observation: from.clone(),
+                from_observation: from.to_owned(),
                 relation,
-                to_observation: to.clone(),
+                to_observation: to.to_owned(),
                 confidence: left.confidence.min(right.confidence),
             });
         }
@@ -119,7 +119,7 @@ mod tests {
     use super::infer_missing_spatial_relations;
     use crate::perception::{
         BoundingBox, Modality, Observation, ObservationKind, PerceptionResult,
-        SpatialRelationKind,
+        SpatialRelation, SpatialRelationKind,
     };
 
     fn observation(id: &str, region: BoundingBox) -> Observation {
