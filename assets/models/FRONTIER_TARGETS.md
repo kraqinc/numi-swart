@@ -65,8 +65,32 @@ these reference models as loaded Numi-Swart backends.
 
 ## Current implementation status
 
-The Rust perception contracts, input validation, result validation, temporal
-schema, and spatial-relation schema are implemented. Actual visual/audio
-inference, OCR, speech recognition, video decoding, and live device capture
-still require a selected Hugging Face checkpoint and concrete backend adapter.
-All non-text modality flags therefore remain disabled by default.
+The Rust perception pipeline validates image, audio, video, screen, and
+document inputs, keeps bounded temporal sessions, and forwards typed evidence
+to Brain. Non-text modalities remain disabled by default.
+
+The optional `perception-remote` feature now provides:
+
+- **Images and screenshots:** Qwen3-VL-compatible inference for visible-text
+  extraction, normalized text/object/UI regions, scene descriptions, and
+  spatial relations.
+- **Charts, tables, and diagrams:** structured extraction prompts that request
+  axes, labels, values, nodes, and connections. Model output still needs
+  evaluation against labelled examples; uncertain values must stay marked.
+- **Video:** uniform sampling of caller-supplied timestamped frames (12 by
+  default, configurable up to 96) and a visual event timeline. Frames are
+  already decoded by the caller; no container decoder or live capture exists.
+- **Audio:** Whisper-compatible speech transcription with segment timestamps.
+  Non-speech acoustic-event classification is not implemented.
+- **Documents:** UTF-8 plain text, Markdown, CSV, and HTML. PDF/DOCX binary
+  extraction is not implemented in this stage.
+
+The adapter uses remote endpoints by default; it does not bundle or locally
+load Qwen3-VL or Whisper weights. Raw media is transmitted to the configured
+endpoint when a caller invokes the perception pipeline. A separate local
+multimodal model backend, privacy controls, and labelled benchmark datasets
+remain future work.
+
+The pipeline also derives geometric inside/contains, overlap, near/touching,
+left/right, and above/below relations from backend-provided bounding boxes.
+It never generates boxes or object labels by itself.
