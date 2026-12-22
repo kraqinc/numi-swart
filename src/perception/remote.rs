@@ -3,7 +3,7 @@
 //! The backend uses OpenAI-compatible Hugging Face endpoints by default. It
 //! sends validated media only after the caller explicitly invokes the pipeline.
 
-use std::{collections::HashMap, env, time::Duration};
+use std::{collections::HashMap, env, io::Read, time::Duration};
 
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use reqwest::blocking::{
@@ -140,10 +140,10 @@ impl RemotePerceptionBackend {
         &self.config
     }
 
-    fn authorized(&self, request: RequestBuilder) -> RequestBuilder {
+    fn authorized(&self, request: RequestBuilder, endpoint: &str) -> RequestBuilder {
         match self.config.api_token.as_deref() {
-            Some(token) => request.bearer_auth(token),
-            None => request,
+            Some(token) if is_trusted_hf_endpoint(endpoint) => request.bearer_auth(token),
+            _ => request,
         }
     }
 
@@ -198,7 +198,7 @@ impl RemotePerceptionBackend {
         });
 
         let response = self
-            .authorized(self.client.post(&self.config.vision_endpoint))
+            .authorized(self.client.post(&self.config.vision_endpoint), &self.config.vision_endpoint)
             .json(&body)
             .send()
             .map_err(|error| format!("vision request failed: {error}"))?;
@@ -273,7 +273,10 @@ impl RemotePerceptionBackend {
             .text("timestamp_granularities[]", "segment")
             .part("file", part);
         let response = self
-            .authorized(self.client.post(&self.config.audio_transcription_endpoint))
+            .authorized(
+                self.client.post(&self.config.audio_transcription_endpoint),
+                &self.config.audio_transcription_endpoint,
+            )
             .multipart(form)
             .send()
             .map_err(|error| format!("audio transcription request failed: {error}"))?;
@@ -480,22 +483,47 @@ fn extract_json_object(text: &str) -> Result<&str, String> {
 
 fn read_response(response: Response, operation: &str) -> Result<String, String> {
     let status = response.status();
-    let body = response
-        .text()
+    if response
+        .content_length()
+        .is_some_and(|length| length > MAX_RESPONSE_BYTES as u64)
+    {
+        return Err(format!(
+            "{operation} response exceeded the {} byte limit",
+            MAX_RESPONSE_BYTES
+        ));
+    }
+
+    // Enforce the cap while reading, not after allocating the entire response.
+    let mut limited = response.take(MAX_RESPONSE_BYTES as u64 + 1);
+    let mut bytes = Vec::new();
+    limited
+        .read_to_end(&mut bytes)
         .map_err(|error| format!("{operation} response could not be read: {error}"))?;
+    if bytes.len() > MAX_RESPONSE_BYTES {
+        return Err(format!(
+            "{operation} response exceeded the {} byte limit",
+            MAX_RESPONSE_BYTES
+        ));
+    }
+
+    let body = String::from_utf8(bytes)
+        .map_err(|error| format!("{operation} response was not valid UTF-8: {error}"))?;
     if !status.is_success() {
         return Err(format!(
             "{operation} endpoint returned HTTP {status}: {}",
             truncate(&body, 1200)
         ));
     }
-    if body.len() > MAX_RESPONSE_BYTES {
-        return Err(format!(
-            "{operation} response exceeded the {} byte limit",
-            MAX_RESPONSE_BYTES
-        ));
-    }
     Ok(body)
+}
+
+fn is_trusted_hf_endpoint(endpoint: &str) -> bool {
+    reqwest::Url::parse(endpoint).ok().is_some_and(|url| {
+        url.scheme() == "https"
+            && url.host_str().is_some_and(|host| {
+                host == "huggingface.co" || host.ends_with(".huggingface.co")
+            })
+    })
 }
 
 fn transcript_to_result(
@@ -645,10 +673,19 @@ fn truncate(value: &str, max_chars: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        extract_chat_text, extract_json_object, parse_structured_result, sample_indices,
-        transcript_to_result, TranscriptResponse, TranscriptSegment,
+        extract_chat_text, extract_json_object, is_trusted_hf_endpoint,
+        parse_structured_result, sample_indices, transcript_to_result, TranscriptResponse,
+        TranscriptSegment,
     };
     use crate::perception::{Modality, ObservationKind};
+
+    #[test]
+    fn only_sends_hugging_face_tokens_to_https_hugging_face_hosts() {
+        assert!(is_trusted_hf_endpoint("https://router.huggingface.co/v1/chat/completions"));
+        assert!(is_trusted_hf_endpoint("https://api-inference.huggingface.co/model"));
+        assert!(!is_trusted_hf_endpoint("http://router.huggingface.co/v1/chat/completions"));
+        assert!(!is_trusted_hf_endpoint("https://example.com/v1/chat/completions"));
+    }
 
     #[test]
     fn parses_fenced_structured_model_output() {
