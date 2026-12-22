@@ -8,8 +8,10 @@ mod observation;
 mod pipeline;
 mod session;
 
-pub mod brain_adapter;
+#[cfg(feature = "perception-remote")]
+mod remote;
 
+pub mod brain_adapter;
 pub mod config;
 
 pub use config::{PerceptionConfig, PerceptionLimits};
@@ -18,10 +20,11 @@ pub use input::{
     VideoInput,
 };
 pub use observation::{
-    BoundingBox, Modality, Observation, ObservationKind, PerceptionResult,
-    SpatialRelation, SpatialRelationKind, TemporalEvent,
+    BoundingBox, Modality, Observation, ObservationKind, PerceptionResult, SpatialRelation,
+    SpatialRelationKind, TemporalEvent,
 };
-pub use pipeline::{
-    PerceptionBackend, PerceptionError, PerceptionPipeline,
-};
+pub use pipeline::{PerceptionBackend, PerceptionError, PerceptionPipeline};
 pub use session::{PerceptionSession, PerceptionSessionEntry, PerceptionSessionError};
+
+#[cfg(feature = "perception-remote")]
+pub use remote::{RemotePerceptionBackend, RemotePerceptionConfig};
